@@ -1,0 +1,176 @@
+# Board: Wemos D1 Mini (ESP8266) (Wemos)
+# Definition: definitions/boards/d1_mini/manifest.yaml
+# 2026-07-11 Current Transformer Peak Detector
+# Time Now: 2026-07-14 13:41
+
+esphome:
+  name: 32-ct-peak
+  friendly_name: 32-CT-Peak
+
+esp8266:
+  board: d1_mini
+
+logger:
+
+api:
+  encryption:
+    key: "************************"
+
+#ota:
+#  - platform: esphome
+
+ota:
+  platform: esphome
+  password: "*******"
+
+
+wifi:
+  ssid: "SSID-Name"
+  password: "SSID Login Password"
+  # Optional manual IP
+  manual_ip:
+    static_ip: 192.168.xxx.100
+    gateway: 192.168.xxx.1
+    subnet: 255.255.255.0
+
+
+  # Enable fallback hotspot (captive portal) in case wifi connection fails
+  ap:
+    ssid: 32-Current-PD-Fallback
+    password: "xxxxxxxxxxxx"
+
+captive_portal:
+
+globals:
+  - id: adc_filtered_val_32
+    type: float
+    restore_value: no
+    initial_value: "0.0"
+
+  
+sensor:
+#############################################################
+# Analog stuff
+#############################################################
+#---------------------------------------------------
+# Import Line Voltage from Home Assistant
+# Platform homeassistant allows you to get an entity value
+# from homeassistant
+# In this case I have a solar inverter system with the load detail 
+# coming back to Home Assistant via MQTT.
+# This is the entity for my Grid voltage.
+# If not available, simply create a global variable and enter a 
+# fixed value for the line voltage. Europe and Africa ~ 220-240V
+# USA 110V
+#---------------------------------------------------
+- platform: homeassistant
+  name: "32 Grid Voltage"
+  entity_id: sensor.inv1_ac_output_grid_voltage
+  id: mains_voltage
+  internal: True
+
+# -----------------------------------------------------------
+# A0 input signal
+# IMPORTANT - CALIBRATION NEEDED.
+# Setup a variable resistor to generate 1.00V that is fed into the ESP AO input pin
+# Read the value the ESP delivers (in this case 0.3268V with a 1V input signal)
+# This reading is your CALIBRATION Value
+# ----- Actual Readings -----
+# D1 Mini has voltage divider that converts 3V to 1V
+# Ratio for this D1 = 0.3268V on 1V input
+# 1/0.3268 = 3.0599
+# -----------------------------------------------------------
+
+
+- platform: adc
+  pin: A0
+  name: "CT-Peak ADC"
+  id: ct_peak_adc
+  internal: True
+  update_interval: 0.5s
+  accuracy_decimals: 4
+  filters: 
+    - calibrate_linear:
+      - 0.004 -> 0.0
+      - 0.005 -> 0.0
+      - 0.007 -> 0.007
+      - 1.00 -> 1.00
+    - lambda: |-
+        // Alpha controls the smoothing (0.0 to 1.0)
+        // Lower numbers = more smoothing / slower reaction
+        const float alpha = 0.1; 
+        // Initialize first reading or update state
+        if (id(adc_filtered_val_32) == 0.0) {
+          id(adc_filtered_val_32) = x;
+        } else {
+          id(adc_filtered_val_32) = (alpha * x) + ((1.0 - alpha) * id(adc_filtered_val_32));
+        }
+        return id(adc_filtered_val_32);
+        
+  unit_of_measurement: "V"
+
+#---------------------------------------------------
+# Scale Measured mVolt into Amp
+# 32 Current Transformer Peak Detector Current
+# 0.00607 at zero current
+#
+# The Current CT mV signal is calibrated via the OPAMP
+# to give 100mV for 1A current, hence the need to 
+# multiply the Lambda return signal with 10.0
+#---------------------------------------------------
+- platform: template
+  name: "32 CT-PD Current"
+  id: ct_pd_amp
+  accuracy_decimals: 3
+  update_interval: 2.0s
+  lambda: |-
+    return ((id(adc_filtered_val_32) - 0.0) * 10.0); 
+  filters: 
+    - sliding_window_moving_average:
+        window_size: 5
+        send_every: 1
+  unit_of_measurement: "A"
+  icon: mdi:sine-wave
+
+#---------------------------------------------------
+# Template to calculate Power usage
+# 32 Current Transformer Power
+#---------------------------------------------------
+- platform: template
+  id: ct_pd_power
+  name: "32-CT-PD-Power"
+  lambda: |
+    if( (id(ct_pd_amp).state * id(mains_voltage).state * 1.0) >= 05.0 ){
+      return (id(ct_pd_amp).state* id(mains_voltage).state * 1.0); 
+    }else{
+      return 0;
+    }
+  unit_of_measurement: Watt
+  update_interval: 2.0s
+  icon: mdi:transmission-tower-export
+  
+output:
+#############################################################
+# Output needed for light component
+# without having yaml used device_id hex numbers
+# LED connected vir resistor to 3V3
+#############################################################
+# -----------------------------------------------------------
+# Output PIN for status LED
+# -----------------------------------------------------------
+  - platform: gpio
+    pin: D4
+    id: flash_32_led
+  
+switch:
+# -----------------------------------------------------------
+# Relay for Current CT Peak Detector
+# pin: D2
+# I/O for relay pin
+# This relay is used to switch the connected Load On/Off
+# -----------------------------------------------------------
+  - platform: gpio
+    pin: D2
+    id: ct_pd_relay
+    name: "CT PD Relay"
+
