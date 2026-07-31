@@ -1,6 +1,9 @@
 # HomeAssistant-240VAC-Current-Monitoring
 Home Assistant yaml code with KiCad files (Schematic and PCB)
 
+LEGAL DISCLAIMER!!!!
+DANGEROUS HIGH VOLTAGES ARE CONNECTED TO THIS CIRCUIT. DO NOT REPLICATE IF YOU DO NOT KNOW HOW TO HANDLE LETHAL AC VOLTAGES.
+
 This KiCad project shows the circuit diagram for 220-240VAC current monitoring (typically in the range of 0-5A) for loads such as computers, fridges and freezers.
 
 In South Africa we "use to" have Utility power supply problems where power would be cut daily ranging from 2hours to 8hours per day depending on the Stage of Load Shedding.
